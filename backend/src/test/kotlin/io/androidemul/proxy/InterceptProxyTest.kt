@@ -113,7 +113,7 @@ class InterceptProxyTest {
             assertEquals(200, response.statusCode())
             assertContains(response.body(), "real")
             assertEquals("привет", received.last().second)
-            val entry = traffic.find(null, null, 1).single()
+            val entry = latest()
             assertEquals("$base/login?a=1", entry.url)
             assertEquals("привет", entry.requestBody?.text())
             assertEquals(response.body(), entry.responseBody?.text())
@@ -137,7 +137,7 @@ class InterceptProxyTest {
         assertEquals("application/json; charset=utf-8", response.headers().firstValue("Content-Type").get())
         assertEquals("1", response.headers().firstValue("X-Mock").get())
         assertEquals(0, received.size)
-        assertEquals(rule.id, traffic.find(null, "v1/user", 1).single().ruleId)
+        assertEquals(rule.id, latest("v1/user").ruleId)
         assertEquals(1, rules.hits(rule.id))
 
         rules.save(rule.copy(enabled = false))
@@ -149,7 +149,7 @@ class InterceptProxyTest {
         rules.save(MockRule(url = "no-such-host.invalid", body = "ok"))
         assertEquals("ok", get("https://no-such-host.invalid/x").body())
         assertEquals(502, get("http://other-host.invalid/x").statusCode())
-        assertNotNull(traffic.find(null, "other-host", 1).single().error)
+        assertNotNull(latest("other-host").error)
     }
 
     @Test
@@ -170,7 +170,7 @@ class InterceptProxyTest {
         val response = get("$httpUrl/x")
         assertEquals(200, response.statusCode())
         assertContains(response.body(), "real")
-        assertContains(traffic.find(null, null, 1).single().error!!, "was not applied")
+        assertContains(latest().error!!, "was not applied")
     }
 
     @Test
@@ -181,10 +181,10 @@ class InterceptProxyTest {
         // the server context is asynchronous to the client's failure
         waitFor { proxy.rejectedHosts() == listOf("localhost") }
         assertContains(get("$httpsUrl/x", pinned).body(), "real")
-        assertEquals(TrafficKind.TUNNEL, traffic.find(null, null, 1).single().kind)
+        assertEquals(TrafficKind.TUNNEL, latest().kind)
         proxy.forgetRejectedHosts()
         assertContains(get("$httpsUrl/x").body(), "real")
-        assertEquals(TrafficKind.HTTP, traffic.find(null, null, 1).single().kind)
+        assertEquals(TrafficKind.HTTP, latest().kind)
     }
 
     @Test
@@ -215,7 +215,14 @@ class InterceptProxyTest {
                 assertEquals("ping", String(input.readAllBytes()))
             }
         }
-        assertEquals(101, traffic.find(null, null, 1).single().status)
+        assertEquals(101, latest().status)
+    }
+
+    /** The app gets the last byte a moment before the log entry is completed. A tunnel is complete only when it is closed. */
+    private fun latest(query: String? = null): TrafficEntry {
+        val entry = traffic.find(null, query, 1).single()
+        if (entry.kind == TrafficKind.HTTP) waitFor { entry.durationMs != null }
+        return entry
     }
 
     private fun raw(request: String): String = Socket(LOCALHOST, proxy.port).use {

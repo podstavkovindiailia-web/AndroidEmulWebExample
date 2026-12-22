@@ -23,6 +23,7 @@ export interface RequestSummary {
   url: string
   status?: number
   contentType?: string
+  requestSize?: number
   responseSize?: number
   durationMs?: number
   ruleId?: string
@@ -88,8 +89,10 @@ export const api = {
   interception: (serial: string) => request<InterceptionStatus>(`/api/interception/devices/${encodeURIComponent(serial)}`),
   setInterception: (serial: string, on: boolean) =>
     request<InterceptionStatus>(`/api/interception/devices/${encodeURIComponent(serial)}/${on ? 'start' : 'stop'}`, { method: 'POST' }),
-  requests: (serial: string, query: string) =>
-    request<RequestSummary[]>(`/api/interception/requests?${new URLSearchParams({ serial, query })}`),
+  /** text is looked up in the URL, headers and bodies */
+  requests: (serial: string, text: string) =>
+    request<RequestSummary[]>(`/api/interception/requests?${new URLSearchParams({ serial, text, limit: '1000' })}`),
+  harUrl: (serial: string) => `/api/interception/requests.har?${new URLSearchParams({ serial })}`,
   requestDetails: (id: number) => request<RequestDetails>(`/api/interception/requests/${id}`),
   clearRequests: (serial: string) => request<unknown>(`/api/interception/requests?${new URLSearchParams({ serial })}`, { method: 'DELETE' }),
   rules: () => request<RuleWithHits[]>('/api/interception/rules'),

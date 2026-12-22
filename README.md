@@ -130,6 +130,11 @@ docker compose -f docker-compose.emulator.yml up --build
 Кнопка **🌐 Сеть** над экраном открывает панель: включите перехват, перезапустите приложение, выберите запрос в журнале и
 нажмите «Подменить ответ». Правила сохраняются на диск и действуют, пока включён перехват.
 
+Панель показывает всё, что посылают приложения: список по порядку или дерево «хост → путь», запрос и ответ с заголовками,
+параметрами URL, полями формы и отформатированным JSON. Есть поиск по URL, заголовкам и телам, показ одного хоста (◎), пауза,
+копирование запроса как cURL и выгрузка журнала в HAR (открывается в Charles). Хранятся последние 1000 запросов, от каждого
+тела — первые 512 КБ. В cURL и HAR попадают токены и пароли из запросов: не публикуйте их.
+
 ```mermaid
 flowchart LR
   A["Приложение (APK)"] -- "http_proxy 127.0.0.1:8888" --> R["adb reverse"] --> P["InterceptProxy<br/>TLS, журнал, правила"]
@@ -191,7 +196,8 @@ claude mcp add --transport http android-emul http://localhost:8080/mcp
 |---|---|
 | `list_devices` | устройства и состояние перехвата |
 | `start_interception`, `stop_interception` | включить / выключить перехват |
-| `list_requests`, `get_request`, `clear_requests` | журнал запросов |
+| `traffic_summary` | что посылают приложения: запросы, сгруппированные по методу, хосту и пути |
+| `list_requests`, `get_request`, `clear_requests` | журнал запросов, поиск по телам и заголовкам (`text`) |
 | `set_rule`, `list_rules`, `delete_rule` | правила подмены |
 | `list_apps`, `restart_app` | пакеты и перезапуск приложения, чтобы оно запросило данные снова |
 | `screenshot` | снимок экрана |
@@ -228,7 +234,7 @@ com.example.app, подмени имя на "Тест" и покажи экра�
 - `GET /api/config` — параметры видеопотока;
 - `GET /api/devices/{serial}/diagnostics` — диагностика ввода (тачскрины, `dumpsys input`, пробный `sendevent`);
 - `GET /api/interception/devices/{serial}`, `POST .../start`, `POST .../stop` — перехват;
-- `GET /api/interception/requests?serial&query&limit`, `GET .../requests/{id}`, `DELETE .../requests` — журнал;
+- `GET /api/interception/requests?serial&query&text&limit`, `GET .../requests/{id}`, `GET .../requests.har`, `DELETE .../requests` — журнал;
 - `GET|POST /api/interception/rules`, `DELETE .../rules/{id}` — правила;
 - `GET /api/interception/ca.crt` — сертификат.
 

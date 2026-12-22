@@ -47,16 +47,23 @@ class McpTools(
             json(interception.stop(serial(it)))
         },
         tool(
+            "traffic_summary",
+            "See what the apps on the device send: captured requests grouped by method, host and path with counts, statuses and the id of the latest one. " +
+                "Start here to find the API of an app.",
+            SERIAL, readOnly = true,
+        ) { args -> json(interception.traffic.endpoints((args["serial"] as String?)?.let { serial(args) })) },
+        tool(
             "list_requests",
             "List captured requests, newest first: id, method, url, status, the applied rule, errors.",
             SERIAL + mapOf(
                 "query" to string("Substring of \"METHOD url\", e.g. \"api.example.com\" or \"POST https\""),
+                "text" to string("Substring to look up in the URL, headers and bodies of requests and responses, e.g. a value seen on the screen"),
                 "limit" to mapOf("type" to "integer", "minimum" to 1, "maximum" to 200, "description" to "Default 50"),
             ),
             readOnly = true,
         ) { args ->
             val serial = (args["serial"] as String?)?.let { serial(args) }
-            json(interception.traffic.find(serial, args["query"] as String?, (args["limit"] as Number?)?.toInt() ?: 50).map(RequestSummary::of))
+            json(interception.traffic.find(serial, args["query"] as String?, (args["limit"] as Number?)?.toInt() ?: 50, args["text"] as String?).map(RequestSummary::of))
         },
         tool(
             "get_request",

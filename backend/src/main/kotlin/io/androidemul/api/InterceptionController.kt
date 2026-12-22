@@ -2,6 +2,7 @@ package io.androidemul.api
 
 import io.androidemul.adb.AdbException
 import io.androidemul.proxy.CapturedBody
+import io.androidemul.proxy.HarExport
 import io.androidemul.proxy.Header
 import io.androidemul.proxy.InterceptionService
 import io.androidemul.proxy.InterceptionStatus
@@ -31,6 +32,7 @@ data class RequestSummary(
     val url: String,
     val status: Int?,
     val contentType: String?,
+    val requestSize: Long?,
     val responseSize: Long?,
     val durationMs: Long?,
     val ruleId: String?,
@@ -41,7 +43,7 @@ data class RequestSummary(
         fun of(e: TrafficEntry) = RequestSummary(
             e.id, e.serial, e.time, e.kind, e.method, e.url, e.status,
             e.responseHeaders.firstOrNull { it.name.equals("Content-Type", ignoreCase = true) }?.value,
-            e.responseBody?.size, e.durationMs, e.ruleId, e.ruleName, e.error,
+            e.requestBody?.size, e.responseBody?.size, e.durationMs, e.ruleId, e.ruleName, e.error,
         )
     }
 }
@@ -84,8 +86,16 @@ class InterceptionController(private val service: InterceptionService) {
     fun requests(
         @RequestParam(required = false) serial: String?,
         @RequestParam(required = false) query: String?,
+        /** Also looked up in headers and bodies. */
+        @RequestParam(required = false) text: String?,
         @RequestParam(defaultValue = "200") limit: Int,
-    ): List<RequestSummary> = service.traffic.find(serial, query, limit.coerceIn(1, 1000)).map(RequestSummary::of)
+    ): List<RequestSummary> = service.traffic.find(serial, query, limit.coerceIn(1, 1000), text).map(RequestSummary::of)
+
+    /** The log as an HTTP Archive: opens in Charles, Proxyman, browser DevTools. */
+    @GetMapping("/requests.har")
+    fun har(@RequestParam(required = false) serial: String?): ResponseEntity<Map<String, Any?>> = ResponseEntity.ok()
+        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"traffic.har\"")
+        .body(HarExport.export(service.traffic.find(serial, null, Int.MAX_VALUE).asReversed()))
 
     @GetMapping("/requests/{id}")
     fun request(@PathVariable id: Long): ResponseEntity<RequestDetails> =

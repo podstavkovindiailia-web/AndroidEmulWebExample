@@ -37,7 +37,7 @@ class McpServerConfig {
             .serverInfo("android-emul-web", "0.1.0")
             .instructions(
                 "Intercepts HTTP(S) traffic of apps on an Android emulator/device and substitutes API responses, like Charles Proxy. " +
-                    "Typical flow: start_interception, restart_app, list_requests to find the API call, get_request to see the real response, " +
+                    "Typical flow: start_interception, restart_app, traffic_summary or list_requests to find the API call, get_request to see the real response, " +
                     "set_rule to substitute it, restart_app (or repeat the action in the app), screenshot to check the screen.",
             )
             .capabilities(McpSchema.ServerCapabilities.builder().tools(false).build())

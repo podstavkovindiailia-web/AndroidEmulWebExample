@@ -66,6 +66,7 @@ class McpServerTest {
         val response = app.send(HttpRequest.newBuilder(URI("http://api.invalid/user")).build(), HttpResponse.BodyHandlers.ofString())
         assertEquals("""{"name":"b","tags":[1,null]}""", response.body())
 
+        assertEquals("/user", mcp.call("traffic_summary").json().single()["path"].textValue())
         val request = mcp.call("list_requests", "query" to "api.invalid").json().single()
         assertEquals(rule["id"], request["ruleId"])
         assertEquals(response.body(), mcp.call("get_request", "id" to request["id"].intValue()).json()["responseBody"]["text"].textValue())
