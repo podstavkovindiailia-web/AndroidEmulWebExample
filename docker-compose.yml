@@ -8,7 +8,18 @@ services:
     build: .
     ports:
       - "8080:8080"
+      # interception proxies: `adb reverse` of the host's adb server connects to them on the host's loopback
+      - "127.0.0.1:8888-8897:8888-8897"
     environment:
       ADB_SERVER_SOCKET: tcp:host.docker.internal:5037
+      PROXY_BIND: 0.0.0.0
+      EMULATOR_HOST_ADDRESS: host.docker.internal
+      DATA_DIR: /data
+    volumes:
+      # the interception CA and the substitution rules
+      - data:/data
     extra_hosts:
       - "host.docker.internal:host-gateway"
+
+volumes:
+  data:

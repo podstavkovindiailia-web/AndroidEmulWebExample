@@ -1,11 +1,13 @@
 # Android Emulator Web
 
 Веб-приложение, которое показывает экран Android-эмулятора (или реального устройства) в браузере в реальном
-времени и передаёт обратно касания, жесты, прокрутку и клавиатуру.
+времени и передаёт обратно касания, жесты, прокрутку и клавиатуру. Умеет перехватывать запросы приложений к API и
+подменять ответы, как Charles, — из веб-интерфейса или через MCP.
 
 - **Backend:** Kotlin + Spring Boot (Maven), WebSocket, Java 21 virtual threads
 - **Frontend:** Vue 3 + TypeScript + Vite, WebCodecs `VideoDecoder`
 - **На устройстве:** ничего не устанавливается — только стандартные утилиты Android через `adb`
+  (для перехвата HTTPS временно, до перезагрузки, добавляется сертификат)
 
 ## Как это работает
 
@@ -123,6 +125,80 @@ docker compose -f docker-compose.emulator.yml up --build
 - кнопки: Назад / Домой / Недавние, питание, громкость, поворот, шторка уведомлений, скриншот;
 - несколько вкладок/пользователей могут смотреть одно устройство одновременно (сессия на устройстве одна).
 
+## Перехват и подмена ответов API
+
+Кнопка **🌐 Сеть** над экраном открывает панель: включите перехват, перезапустите приложение, выберите запрос в журнале и
+нажмите «Подменить ответ». Правила сохраняются на диск и действуют, пока включён перехват.
+
+```mermaid
+flowchart LR
+  A["Приложение (APK)"] -- "http_proxy 127.0.0.1:8888" --> R["adb reverse"] --> P["InterceptProxy<br/>TLS, журнал, правила"]
+  P -- "правило MOCK" --> A
+  P -- "HttpClient" --> S["Настоящий API"]
+  M["MCP-клиент"] -- "POST /mcp" --> B["Backend"] --> P
+  U["Панель «Сеть»"] -- REST --> B
+```
+
+При включении backend через `adb`:
+
+1. устанавливает свой CA в системное хранилище. Хранилище накрывается tmpfs, раздел `/system` не меняется, после
+   перезагрузки сертификат исчезает (и ставится заново, если перехват включён). Нужен root: `adb root` работает на образах
+   **Google APIs** и **AOSP**, на образах **Google Play** — нет. При переходе в root adbd перезапускается, трансляция экрана
+   переподключается сама;
+2. делает `adb reverse` и записывает `settings put global http_proxy`. При выключении перехвата и при остановке backend
+   прежнее значение возвращается; после аварийного завершения — при следующем запуске.
+
+CA создаётся при первом запуске и свой для каждой установки (`DATA_DIR/ca.p12`). Не передавайте этот файл никому.
+
+**Правило** выбирается по URL и методу; если подходят несколько, действует самое новое.
+
+| Поле | Значение |
+|---|---|
+| `url` | подстрока полного URL; со `*` — шаблон для всего URL; `regex:...` — регулярное выражение |
+| `method`, `serial` | метод и устройство, по умолчанию любые |
+| `mode` | `MOCK` — ответить сразу, не обращаясь к серверу; `MODIFY` — изменить настоящий ответ |
+| `status`, `headers`, `delayMs` | код, заголовки, задержка |
+| `body`, `bodyBase64` | тело целиком |
+| `jsonSet` | отдельные поля JSON: `{"user.name": "Тест", "items[*].price": 0}` |
+| `replace` | замены в тексте: `[{"find": "a", "replace": "b", "regex": false}]` |
+
+**Что не перехватывается**
+
+- Приложения с certificate pinning. Их хосты после отказа 10 минут пропускаются без расшифровки, чтобы приложение работало;
+  панель показывает список.
+- Приложения, которые не используют системный прокси (например, Flutter с `dart:io` без явной настройки), и трафик не по
+  HTTP: gRPC, QUIC. Содержимое WebSocket не показывается и не подменяется.
+- HTTPS на устройствах без root — кроме отладочных сборок, которые доверяют пользовательским сертификатам
+  (`networkSecurityConfig` с `<certificates src="user"/>`). Файл сертификата копируется в `Download` на устройстве.
+
+Прокси действует на всё устройство, поэтому в журнале видны и запросы системных приложений.
+
+### MCP
+
+Backend — это MCP-сервер (Streamable HTTP) по адресу `http://localhost:8080/mcp`. Подключение к Claude Code:
+
+```bash
+claude mcp add --transport http android-emul http://localhost:8080/mcp
+```
+
+Для других клиентов:
+
+```json
+{"mcpServers": {"android-emul": {"type": "http", "url": "http://localhost:8080/mcp"}}}
+```
+
+| Инструмент | Что делает |
+|---|---|
+| `list_devices` | устройства и состояние перехвата |
+| `start_interception`, `stop_interception` | включить / выключить перехват |
+| `list_requests`, `get_request`, `clear_requests` | журнал запросов |
+| `set_rule`, `list_rules`, `delete_rule` | правила подмены |
+| `list_apps`, `restart_app` | пакеты и перезапуск приложения, чтобы оно запросило данные снова |
+| `screenshot` | снимок экрана |
+
+`serial` можно не указывать, если подключено одно устройство. Пример запроса к ассистенту: «перехвати запрос профиля в
+com.example.app, подмени имя на "Тест" и покажи экран».
+
 ## Конфигурация
 
 `backend/src/main/resources/application.yml`, всё переопределяется переменными окружения:
@@ -134,7 +210,12 @@ docker compose -f docker-compose.emulator.yml up --build
 | `ADB_AUTO_CONNECT` | — | адреса для автоматического `adb connect`, через запятую |
 | `STREAM_MAX_SIZE` | `1280` | максимальная сторона видео, `0` — нативное разрешение |
 | `STREAM_BIT_RATE` | `8000000` | битрейт H.264 |
-| `ALLOWED_ORIGINS` | `*` | разрешённые Origin для WebSocket |
+| `ALLOWED_ORIGINS` | `*` | разрешённые Origin для WebSocket; для `/mcp`, кроме `localhost`, — только явно перечисленные |
+| `DATA_DIR` | `~/.android-emul-web` | CA и правила подмены |
+| `PROXY_PORT` | `8888` | первый порт прокси перехвата, у каждого устройства свой |
+| `PROXY_BIND` | `127.0.0.1` | адрес, на котором слушают прокси |
+| `EMULATOR_HOST_ADDRESS` | `127.0.0.1` | куда ведёт `10.0.2.2` эмулятора |
+| `PROXY_UPSTREAM_INSECURE` | `false` | принимать любые сертификаты настоящего API (тестовые стенды) |
 
 Тонкие настройки (`emulator.native.*`): `rotation-poll-interval`, `key-frame-cooldown`, `frame-flush-delay`.
 
@@ -145,7 +226,11 @@ docker compose -f docker-compose.emulator.yml up --build
 - `GET /api/devices` — список устройств из `adb devices -l`;
 - `POST /api/devices/connect?address=host:port` — `adb connect`;
 - `GET /api/config` — параметры видеопотока;
-- `GET /api/devices/{serial}/diagnostics` — диагностика ввода (тачскрины, `dumpsys input`, пробный `sendevent`).
+- `GET /api/devices/{serial}/diagnostics` — диагностика ввода (тачскрины, `dumpsys input`, пробный `sendevent`);
+- `GET /api/interception/devices/{serial}`, `POST .../start`, `POST .../stop` — перехват;
+- `GET /api/interception/requests?serial&query&limit`, `GET .../requests/{id}`, `DELETE .../requests` — журнал;
+- `GET|POST /api/interception/rules`, `DELETE .../rules/{id}` — правила;
+- `GET /api/interception/ca.crt` — сертификат.
 
 **WebSocket `/ws/stream/{serial}`**
 
@@ -176,6 +261,8 @@ backend/   Spring Boot (Kotlin)
   stream/        общая сессия устройства, менеджер сессий, видеопакеты, протокол клиента
   nativeengine/  screenrecord, AnnexBParser, sendevent, input
   ws/            WebSocket-обработчик, очередь зрителя
+  proxy/         перехват: прокси, CA, правила, журнал, настройка устройства
+  mcp/           MCP-сервер
   api/           REST
 frontend/  Vue 3
   lib/decoder.ts   WebCodecs H.264 декодер
@@ -201,4 +288,4 @@ frontend/  Vue 3
 - `input text` печатает только ASCII; кириллицу и эмодзи так не ввести.
 - Клавиши и текст идут через `input` и приходят с задержкой ~0.2–0.5 с; касания — без неё.
 - Экраны с `FLAG_SECURE` (банковские приложения и т. п.) `screenrecord` показывает чёрными.
-- Аутентификации нет: не выставляйте сервис в открытую сеть без reverse proxy с авторизацией.
+- Аутентификации нет (в том числе у `/mcp` и журнала запросов): не выставляйте сервис в открытую сеть без reverse proxy с авторизацией.

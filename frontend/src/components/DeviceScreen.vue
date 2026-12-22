@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { H264Decoder, isWebCodecsSupported } from '../lib/decoder'
 import { StreamClient, type ClientMessage, type ServerMessage } from '../lib/stream'
+import NetworkPanel from './NetworkPanel.vue'
 import { Keycode, translateKeyDown, translateKeyUp } from '../lib/keymap'
 
 const props = defineProps<{ serial: string }>()
@@ -26,6 +27,7 @@ const state = reactive({
   displayHeight: 0,
 })
 const showStats = ref(true)
+const showNetwork = ref(false)
 const supported = isWebCodecsSupported()
 
 let client: StreamClient | null = null
@@ -91,6 +93,11 @@ function start() {
           }
           break
         case 'closed':
+          if (msg.reason === 'restarting') {
+            // adbd was restarted to install the certificate: onDisconnect reconnects
+            state.status = 'connecting'
+            break
+          }
           state.status = 'closed'
           state.message = msg.reason
           break
@@ -296,6 +303,7 @@ const statusText = computed(() => {
         <button title="Повернуть" @click="command('rotate')">⟲ Поворот</button>
         <button title="Шторка уведомлений" @click="command('expandNotifications')">▼ Уведомления</button>
         <button title="Скриншот" @click="screenshot">📷 Скриншот</button>
+        <button title="Запросы приложений и подмена ответов" :class="{ on: showNetwork }" @click="showNetwork = !showNetwork">🌐 Сеть</button>
         <button title="Статистика" :class="{ on: showStats }" @click="showStats = !showStats">📈</button>
       </div>
     </header>
@@ -342,6 +350,8 @@ const statusText = computed(() => {
         <button title="Громкость +" @click="pressKey(Keycode.VOLUME_UP)">🔊</button>
         <button title="Громкость −" @click="pressKey(Keycode.VOLUME_DOWN)">🔉</button>
       </nav>
+
+      <NetworkPanel v-if="showNetwork" :serial="serial" />
     </div>
 
     <footer class="navbar">

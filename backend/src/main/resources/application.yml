@@ -35,6 +35,14 @@ emulator:
     idle-timeout: 10s
     viewer-queue-size: 30
 
+# Charles-like interception proxy: every device gets its own port, reached through `adb reverse`
+interception:
+  data-dir: ${DATA_DIR:${user.home}/.android-emul-web}
+  bind-address: ${PROXY_BIND:127.0.0.1}
+  base-port: ${PROXY_PORT:8888}
+  host-address: ${EMULATOR_HOST_ADDRESS:127.0.0.1}
+  upstream-insecure: ${PROXY_UPSTREAM_INSECURE:false}
+
 logging:
   level:
     io.androidemul: INFO

@@ -5,7 +5,10 @@ import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import java.io.File
+import java.time.Duration
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 data class AdbDevice(
     val serial: String,
@@ -61,7 +64,26 @@ class AdbClient(private val props: EmulatorProperties) {
     fun connect(address: String): String = run(listOf("connect", address)).trim()
 
     /** Runs a short shell command on the device and returns its output. */
-    fun shellOutput(serial: String, command: String): String = run(listOf("-s", serial, "shell", command))
+    fun shellOutput(serial: String, command: String, timeout: Duration = props.adb.commandTimeout): String =
+        run(listOf("-s", serial, "shell", command), timeout)
+
+    /** Runs any other adb command for the device, e.g. `root`, `push`, `reverse`. */
+    fun command(serial: String, vararg args: String): String = run(listOf("-s", serial) + args)
+
+    /** PNG screenshot of the device. */
+    fun screenshot(serial: String): ByteArray {
+        val process = startExecOut(serial, listOf("screencap", "-p"))
+        val png = CompletableFuture.supplyAsync { process.inputStream.readAllBytes() }
+        try {
+            val bytes = png.get(props.adb.commandTimeout.toMillis(), TimeUnit.MILLISECONDS)
+            if (bytes.size < 8 || bytes[1] != 'P'.code.toByte()) throw AdbException("screencap failed: ${String(bytes).take(300)}")
+            return bytes
+        } catch (e: TimeoutException) {
+            throw AdbException("Timeout: screencap", e)
+        } finally {
+            process.destroyForcibly()
+        }
+    }
 
     /**
      * Starts `adb exec-out <command>`: raw, binary-safe stdout (no pty, no CRLF translation).
@@ -87,7 +109,7 @@ class AdbClient(private val props: EmulatorProperties) {
         }
     }
 
-    private fun run(args: List<String>): String {
+    private fun run(args: List<String>, timeout: Duration = props.adb.commandTimeout): String {
         val cmd = listOf(adbPath) + args
         val process = try {
             ProcessBuilder(cmd).redirectErrorStream(true).start()
@@ -101,7 +123,7 @@ class AdbClient(private val props: EmulatorProperties) {
         // Read output on a separate thread so that a chatty process cannot deadlock on a full pipe.
         var output = ""
         val reader = Thread.ofVirtual().start { output = process.inputStream.bufferedReader().readText() }
-        if (!process.waitFor(props.adb.commandTimeout.toMillis(), TimeUnit.MILLISECONDS)) {
+        if (!process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
             process.destroyForcibly()
             throw AdbException("Timeout: ${cmd.joinToString(" ")}")
         }
