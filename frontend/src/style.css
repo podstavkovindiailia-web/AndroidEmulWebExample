@@ -30,7 +30,7 @@ button {
 button:hover { border-color: var(--accent); }
 button:disabled { opacity: .5; cursor: default; }
 
-input {
+input, textarea, select {
   font: inherit;
   color: var(--text);
   background: var(--bg);
@@ -39,4 +39,4 @@ input {
   padding: 6px 10px;
   min-width: 0;
 }
-input:focus { outline: none; border-color: var(--accent); }
+input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); }

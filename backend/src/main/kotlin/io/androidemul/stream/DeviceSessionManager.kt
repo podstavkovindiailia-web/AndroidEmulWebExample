@@ -50,6 +50,11 @@ class DeviceSessionManager(
 
     fun activeSessions(): Map<String, DeviceSession.State> = sessions.mapValues { it.value.state }
 
+    /** Drops the session after adbd was restarted; viewers reconnect on their own (see [RESTARTING]). */
+    fun restart(serial: String) {
+        sessions[serial]?.close(RESTARTING)
+    }
+
     private fun create(serial: String): DeviceSession = NativeSession(serial, adb, props, ::onTerminated)
 
     private fun onTerminated(session: DeviceSession) {
@@ -62,6 +67,8 @@ class DeviceSessionManager(
     }
 
     companion object {
-        private val SERIAL_PATTERN = Regex("^[A-Za-z0-9._:\\-\\[\\]]{1,128}$")
+        /** Close reason that tells the browser to reconnect right away. */
+        const val RESTARTING = "restarting"
+        val SERIAL_PATTERN = Regex("^[A-Za-z0-9._:\\-\\[\\]]{1,128}$")
     }
 }

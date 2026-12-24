@@ -20,6 +20,10 @@
     <properties>
         <java.version>21</java.version>
         <kotlin.version>2.1.0</kotlin.version>
+        <!-- the MCP SDK needs a newer Jackson than Spring Boot 3.4 manages -->
+        <jackson-bom.version>2.21.1</jackson-bom.version>
+        <mcp.version>2.2.1</mcp.version>
+        <bouncycastle.version>1.87</bouncycastle.version>
         <frontend.dir>${project.basedir}/../frontend</frontend.dir>
     </properties>
 
@@ -52,6 +56,24 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-configuration-processor</artifactId>
             <optional>true</optional>
+        </dependency>
+
+        <!-- interception proxy: issues TLS certificates on the fly -->
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcpkix-jdk18on</artifactId>
+            <version>${bouncycastle.version}</version>
+        </dependency>
+        <!-- MCP server -->
+        <dependency>
+            <groupId>io.modelcontextprotocol.sdk</groupId>
+            <artifactId>mcp-core</artifactId>
+            <version>${mcp.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.modelcontextprotocol.sdk</groupId>
+            <artifactId>mcp-json-jackson2</artifactId>
+            <version>${mcp.version}</version>
         </dependency>
 
         <dependency>
